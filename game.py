@@ -20,7 +20,18 @@ ROAD_SPEED = 1000
 MAX_CHARGE = 4.25
 PLAYER_SIZE = 80
 
-options = {"show_hitbox": False}
+DIFFICULTIES = {
+    "Easy": {"hearts": 3, "gas_kept_per_hit": 1},
+    "Medium": {"hearts": 3, "gas_kept_per_hit": 0},
+    "Hard": {"hearts": 2, "gas_kept_per_hit": 0},
+}
+options = {"show_hitbox": False, "difficulty": "Hard"}
+
+
+def difficulty_settings() -> dict:
+    return DIFFICULTIES[options["difficulty"]]
+
+
 ACTION_TIMES = {"fall": 1.4, "girls_arrive": 1.6, "stand_up": 1.2, "merge": 2.4}
 
 BOSS_IDLE_FILES = {
@@ -112,7 +123,7 @@ class Player:
         self.y = FIELD_H - 110
         self.speed = 330
         self.radius = 7
-        self.hearts = 2
+        self.hearts = difficulty_settings()["hearts"]
         self.canisters = 0
         self.beans = 0
         self.charge = 0.0
@@ -248,7 +259,10 @@ class Player:
             self.dead = True
             return True
         self.hearts -= 1
-        self.canisters = 0
+        if difficulty_settings()["gas_kept_per_hit"]:
+            self.canisters = max(0, self.canisters - 1)
+        else:
+            self.canisters = 0
         self.invincible = 2.0
         self.charging = False
         self.charge = 0.0
@@ -493,7 +507,7 @@ class Level:
         assets.play_music(self.config["music"])
 
     def power_up(self) -> None:
-        self.player.hearts = 2
+        self.player.hearts = difficulty_settings()["hearts"]
         self.player.canisters = 4
         self.player.beans = MAX_BEANS
         self.player.is_super = True
@@ -981,7 +995,7 @@ class Level:
 
         label_font = assets.get_font(34)
         screen.blit(label_font.render("Player", True, (255, 150, 160)), (SIDEBAR_X, 160))
-        for i in range(2):
+        for i in range(difficulty_settings()["hearts"]):
             image = self.heart
             if i >= self.player.hearts:
                 image = self.heart_gray

@@ -45,13 +45,21 @@ STORY = [
 
 
 def load_settings() -> dict:
-    settings = {"display": "Fullscreen", "name": "MC", "show_hitbox": False, "volume": 1.0}
+    settings = {
+        "display": "Fullscreen",
+        "name": "MC",
+        "show_hitbox": False,
+        "volume": 1.0,
+        "difficulty": "Hard",
+    }
     try:
         settings.update(json.loads(SETTINGS_PATH.read_text()))
     except (OSError, ValueError):
         pass
     if settings["display"] not in DISPLAY_MODES:
         settings["display"] = "Fullscreen"
+    if settings["difficulty"] not in game.DIFFICULTIES:
+        settings["difficulty"] = "Hard"
     if not isinstance(settings["volume"], (int, float)):
         settings["volume"] = 1.0
     settings["volume"] = max(0.0, min(1.0, settings["volume"]))
@@ -85,6 +93,14 @@ def set_display(mode: str) -> pygame.Surface:
     return screen
 
 
+DIFFICULTY_ORDER = ["Hard", "Medium", "Easy"]
+DIFFICULTY_COLORS = {
+    "Hard": ((200, 30, 40), (255, 95, 95)),
+    "Medium": ((165, 120, 0), (255, 215, 70)),
+    "Easy": ((25, 140, 50), (110, 235, 130)),
+}
+
+
 class Menu:
     def __init__(
         self,
@@ -96,7 +112,9 @@ class Menu:
         height: int = 56,
         font_size: int = 40,
         visible_rows: int | None = None,
+        label_colors: list[tuple[tuple[int, int, int], tuple[int, int, int]]] | None = None,
     ) -> None:
+        self.label_colors = label_colors
         self.labels = labels
         self.visible_rows = visible_rows or len(labels)
         self.scroll = 0
@@ -157,6 +175,8 @@ class Menu:
             rect = self.item_rect(i)
             chosen = i == self.selected
             background, color = ((235, 235, 240), (30, 30, 40)) if chosen else ((40, 40, 50), (225, 225, 235))
+            if self.label_colors:
+                color = self.label_colors[i][0 if chosen else 1]
             pygame.draw.rect(screen, background, rect, border_radius=10)
             draw_shadowed_text(screen, font, label, color, rect.x + 24, rect.y + text_y)
         self.draw_scrollbar(screen)
@@ -207,10 +227,18 @@ class App:
         )
         self.options_menu = Menu(["", "", "Volume", "Back"], 80, 300, width=720)
         self.dragging_volume = False
+        self.difficulty_menu = Menu(
+            DIFFICULTY_ORDER,
+            80,
+            330,
+            width=420,
+            label_colors=[DIFFICULTY_COLORS[name] for name in DIFFICULTY_ORDER],
+        )
         self.pause_menu = Menu(["Resume", "Options", "Quit to Title"], 400, 280)
         self.game_over_menu = Menu(["Retry", "Quit to Title"], 400, 380)
         self.update_option_labels()
         game.options["show_hitbox"] = self.settings["show_hitbox"]
+        game.options["difficulty"] = self.settings["difficulty"]
         assets.set_volume(self.settings["volume"])
         assets.play_music("menu")
 
@@ -426,6 +454,8 @@ class App:
             self.handle_title_event(event)
         elif self.state == "name":
             self.handle_name_event(event)
+        elif self.state == "difficulty":
+            self.handle_difficulty_event(event)
         elif self.state == "debug":
             self.handle_debug_event(event)
         elif self.state == "ost":
@@ -480,11 +510,23 @@ class App:
             self.settings["name"] = name
             save_settings(self.settings)
             assets.play_sound("menu_select")
-            self.change_screen(self.start_new_game)
+            self.difficulty_menu.selected = DIFFICULTY_ORDER.index(self.settings["difficulty"])
+            self.state = "difficulty"
         elif event.key == pygame.K_BACKSPACE:
             self.name_text = self.name_text[:-1]
         elif event.unicode and event.unicode.isprintable() and len(self.name_text) < 12:
             self.name_text += event.unicode
+
+    def handle_difficulty_event(self, event: pygame.event.Event) -> None:
+        if self.is_escape(event):
+            self.state = "name"
+            return
+        chosen = self.difficulty_menu.handle_event(event)
+        if chosen is not None:
+            self.settings["difficulty"] = DIFFICULTY_ORDER[chosen]
+            game.options["difficulty"] = self.settings["difficulty"]
+            save_settings(self.settings)
+            self.change_screen(self.start_new_game)
 
     def handle_pause_event(self, event: pygame.event.Event) -> None:
         if self.is_escape(event):
@@ -521,7 +563,7 @@ class App:
 
     def update(self, dt: float) -> None:
         self.update_fade(dt)
-        if self.options_open or self.paused or self.state in ("title", "name", "debug", "ost"):
+        if self.options_open or self.paused or self.state in ("title", "name", "difficulty", "debug", "ost"):
             return
         if self.state == "vn":
             self.vn.update(dt)
@@ -545,6 +587,8 @@ class App:
             self.draw_title(screen)
         elif self.state == "name":
             self.draw_name_entry(screen)
+        elif self.state == "difficulty":
+            self.draw_difficulty(screen)
         elif self.state == "debug":
             self.draw_debug(screen)
         elif self.state == "ost":
@@ -617,6 +661,23 @@ class App:
             "This is the name the story will use for you (up to 12 letters)", True, (170, 170, 190)
         )
         screen.blit(note, note.get_rect(center=(assets.SCREEN_W // 2, 475)))
+
+    def draw_difficulty(self, screen: pygame.Surface) -> None:
+        screen.blit(assets.load_background("bg_tokyo_vn.jpg"), (0, 0))
+        self.dim(screen, 160)
+        heading = assets.get_font(64).render("Choose a difficulty", True, (255, 255, 255))
+        screen.blit(heading, (80, 170))
+        self.difficulty_menu.draw(screen)
+        descriptions = {
+            "Easy": "3 hearts. Getting hit only costs you 1 gas can.",
+            "Medium": "3 hearts. Getting hit costs you all your gas.",
+            "Hard": "2 hearts. Getting hit costs you all your gas.",
+        }
+        name = DIFFICULTY_ORDER[self.difficulty_menu.selected]
+        text = assets.get_font(30).render(descriptions[name], True, (225, 225, 235))
+        screen.blit(text, (80, 560))
+        hint = assets.get_font(24, italic=True).render("Esc to go back", True, (170, 170, 190))
+        screen.blit(hint, (80, 620))
 
     def draw_debug(self, screen: pygame.Surface) -> None:
         screen.blit(assets.load_background("bg_tokyo_vn.jpg"), (0, 0))
