@@ -71,12 +71,16 @@ class Bullet:
         surface.blit(image, image.get_rect(center=(self.x, self.y)))
 
 
+PICKUP_IMAGES = {"gas": "gas_canister.png", "beans": "beans_can.png"}
+
+
 class Pickup:
-    def __init__(self, x: float, y: float) -> None:
+    def __init__(self, x: float, y: float, kind: str = "gas") -> None:
         self.x = x
         self.y = y
+        self.kind = kind
         self.time = 0.0
-        self.image = assets.scale_image("gas_canister.png", 40, 40)
+        self.image = assets.scale_image(PICKUP_IMAGES[kind], 40, 40)
         self.alive = True
 
     def update(self, dt: float) -> None:
@@ -321,6 +325,52 @@ class Flash:
                 blink = 40 + 30 * (int(self.time * 12) % 2)
                 pygame.draw.rect(surface, (red, green, blue, blink), rect)
                 pygame.draw.rect(surface, (red, green, blue, 200), rect, 4)
+
+
+class Shockwave:
+    def __init__(
+        self, x: float, y: float, gap_angle: float, gap_width: float = 0.9, speed: float = 230
+    ) -> None:
+        self.x = x
+        self.y = y
+        self.gap_angle = gap_angle
+        self.gap_width = gap_width
+        self.speed = speed
+        self.radius = 20.0
+        self.thickness = 14
+        self.alive = True
+
+    def update(self, dt: float) -> None:
+        self.radius += self.speed * dt
+        if self.radius > 1100:
+            self.alive = False
+
+    def in_gap(self, angle: float) -> bool:
+        difference = (angle - self.gap_angle + math.pi) % (2 * math.pi) - math.pi
+        return abs(difference) < self.gap_width / 2
+
+    def hits(self, px: float, py: float, radius: float) -> bool:
+        if abs(math.hypot(px - self.x, py - self.y) - self.radius) > self.thickness / 2 + radius:
+            return False
+        return not self.in_gap(math.atan2(py - self.y, px - self.x))
+
+    def band(self, surface: pygame.Surface, color: tuple[int, ...], inner: float, outer: float) -> None:
+        if inner < 1:
+            return
+        start = self.gap_angle + self.gap_width / 2
+        sweep = 2 * math.pi - self.gap_width
+        steps = max(16, int(outer * sweep / 8))
+        angles = [start + sweep * i / steps for i in range(steps + 1)]
+        points = [(self.x + math.cos(a) * outer, self.y + math.sin(a) * outer) for a in angles]
+        points += [(self.x + math.cos(a) * inner, self.y + math.sin(a) * inner) for a in reversed(angles)]
+        pygame.draw.polygon(surface, color, points)
+
+    def draw(self, surface: pygame.Surface) -> None:
+        half = self.thickness / 2
+        self.band(surface, (255, 150, 50, 40), self.radius - half - 34, self.radius - half - 18)
+        self.band(surface, (255, 170, 60, 80), self.radius - half - 18, self.radius - half - 6)
+        self.band(surface, (255, 200, 90, 120), self.radius - half - 6, self.radius + half + 6)
+        self.band(surface, (255, 245, 205, 255), self.radius - half, self.radius + half)
 
 
 bomb_disc = []

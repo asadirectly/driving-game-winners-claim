@@ -5,8 +5,10 @@ import random
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
+import pygame
+
 import assets
-from hazards import FIELD_H, FIELD_W, Beam, Bullet, Flash, Needle, Pickup, Zap
+from hazards import FIELD_H, FIELD_W, Beam, Bullet, Flash, Needle, Pickup, Shockwave, Zap
 
 if TYPE_CHECKING:
     from game import Boss, Level
@@ -33,6 +35,23 @@ def tire_image():
 
 def new_cone(x: float, y: float, speed: float) -> Bullet:
     return Bullet("cone", x, y, 0, speed, cone_image(), 15)
+
+
+def star_image() -> pygame.Surface:
+    if "star" not in image_cache:
+        size = 40
+        surface = pygame.Surface((size, size), pygame.SRCALPHA)
+        center = size / 2
+        points = []
+        for i in range(10):
+            radius = 18 if i % 2 == 0 else 8
+            angle = math.radians(i * 36 - 90)
+            points.append((center + math.cos(angle) * radius, center + math.sin(angle) * radius))
+        pygame.draw.polygon(surface, (90, 150, 255), points)
+        pygame.draw.polygon(surface, (235, 245, 255), points, 3)
+        pygame.draw.circle(surface, (255, 255, 255), (center, center), 4)
+        image_cache["star"] = surface
+    return image_cache["star"]
 
 
 def new_tire(x: float, y: float, vx: float, vy: float) -> Bullet:
@@ -199,22 +218,105 @@ def siren_flash(level: Level, boss: Boss) -> Iterator[float]:
     red = (255, 50, 60)
     blue = (60, 110, 255)
     purple = (190, 70, 220)
-    half = FIELD_W * 0.55
-    left = [(0, 0, half, FIELD_H)]
-    right = [(FIELD_W - half, 0, half, FIELD_H)]
-    center = [(FIELD_W * 0.3, 0, FIELD_W * 0.4, FIELD_H)]
-    outer = [(0, 0, FIELD_W * 0.3, FIELD_H), (FIELD_W * 0.7, 0, FIELD_W * 0.3, FIELD_H)]
-    for rects, color in (
-        (left, red),
-        (right, blue),
-        (center, purple),
-        (outer, purple),
-        (left, red),
-        (right, blue),
-    ):
-        level.zones.append(Flash(rects, color))
-        yield 1.5
+    left = [(0, 0, FIELD_W * 0.42, FIELD_H)]
+    right = [(FIELD_W * 0.58, 0, FIELD_W * 0.42, FIELD_H)]
+    outer = [(0, 0, FIELD_W * 0.28, FIELD_H), (FIELD_W * 0.72, 0, FIELD_W * 0.28, FIELD_H)]
+    for rects, color in ((left, red), (right, blue), (outer, purple), (right, blue)):
+        level.zones.append(Flash(rects, color, warn_time=1.3, flash_time=0.3))
+        yield 1.9
     yield 0.5
+
+
+def run_together(*generators: Iterator[float]) -> Iterator[float]:
+    step = 0.05
+    waits = [0.0] * len(generators)
+    running = list(range(len(generators)))
+    while running:
+        for index in running[:]:
+            waits[index] -= step
+            if waits[index] <= 0:
+                try:
+                    waits[index] += next(generators[index])
+                except StopIteration:
+                    running.remove(index)
+        yield step
+
+
+def full_pursuit(level: Level, boss: Boss) -> Iterator[float]:
+    boss.hold = True
+    level.add_shake(10, 1.2)
+    yield 1.5
+    stages = (
+        lambda: (
+            tire_spiral(level, boss, shots=30, speed=210, step=23, delay=0.15),
+            taser_grid(level, boss, 3),
+        ),
+        lambda: (beam_fan(level, boss, 3), cone_rows(level, boss, rows=5, gap=4, speed=240)),
+        lambda: (siren_flash(level, boss), roadblock(level, boss, rows=2)),
+        lambda: (needle_double(level, boss), tire_ring(level, boss, count=12, speed=300, interval=0.3)),
+    )
+    for stage in stages:
+        yield from run_together(*stage())
+        boss.hold = True
+        level.add_shake(6, 0.5)
+        yield 1.2
+    boss.hold = False
+    yield 1.0
+
+
+def pleiades(level: Level, boss: Boss, rounds: int = 3, speed: float = 255) -> Iterator[float]:
+    boss.hold = True
+    for round_index in range(rounds):
+        count = 8 + round_index * 2
+        spin = 1.6 if round_index % 2 == 0 else -1.6
+        offset = round_index * 0.5
+        stars = []
+        for i in range(count):
+            star = Bullet("star", boss.x, boss.y, 0, 0, star_image(), 12)
+            level.bullets.append(star)
+            stars.append(star)
+        elapsed = 0.0
+        while elapsed < 1.1:
+            elapsed += 0.03
+            orbit = min(1.0, elapsed / 0.5) * 95
+            for i, star in enumerate(stars):
+                angle = offset + spin * elapsed + math.tau * i / count
+                star.x = boss.x + math.cos(angle) * orbit
+                star.y = boss.y + math.sin(angle) * orbit
+                star.angle = elapsed * 120
+            yield 0.03
+        for i, star in enumerate(stars):
+            angle = offset + spin * elapsed + math.tau * i / count
+            star.vx = math.cos(angle) * speed
+            star.vy = math.sin(angle) * speed
+            star.turn_speed = 120
+            yield 0.09
+        yield 0.8
+    boss.hold = False
+    yield 0.8
+
+
+def stomp_quake(level: Level, boss: Boss, waves: int = 5, speed: float = 270) -> Iterator[float]:
+    boss.hold = True
+    for wave in range(waves):
+        yield 0.5
+        level.add_shake(7, 0.4)
+        side = random.choice((-1, 1))
+        target_x = level.player.x + side * random.uniform(120, 230)
+        if not 70 < target_x < FIELD_W - 70:
+            target_x = level.player.x - side * random.uniform(120, 230)
+        target_x = max(70, min(FIELD_W - 70, target_x))
+        gap_angle = math.atan2(level.player.y - boss.y, target_x - boss.x)
+        level.zones.append(Shockwave(boss.x, boss.y + 30, gap_angle, 0.62, speed))
+        if wave >= 1:
+            yield 0.5
+            level.add_shake(5, 0.3)
+            second_x = FIELD_W - target_x
+            second_angle = math.atan2(level.player.y - boss.y, second_x - boss.x)
+            level.zones.append(Shockwave(boss.x, boss.y + 30, second_angle, 0.62, speed))
+        yield 1.3
+    boss.hold = False
+    yield 0.8
 
 
 def roadblock(level: Level, boss: Boss, rows: int = 4) -> Iterator[float]:
@@ -255,6 +357,9 @@ ATTACK_NAMES = {
     siren_flash: "Sirens",
     roadblock: "Roadblock",
     needle_double: "Double Redline",
+    full_pursuit: "FULL PURSUIT",
+    pleiades: "Pleiades",
+    stomp_quake: "Stomp Quake",
 }
 
 
@@ -278,3 +383,7 @@ def regular_spawns(level: Level, dt: float) -> None:
     if timers["gas"] <= 0:
         timers["gas"] = random.uniform(6, 9)
         level.pickups.append(Pickup(random.uniform(40, FIELD_W - 40), -30))
+
+    if timers["beans"] <= 0:
+        timers["beans"] = random.uniform(8, 12)
+        level.pickups.append(Pickup(random.uniform(40, FIELD_W - 40), -30, "beans"))

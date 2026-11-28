@@ -25,6 +25,7 @@ OST_TRACKS = [
     ("Redline Lantern (Road)", "ost_race"),
     ("Undertow Fanfare (Subaru)", "ost_boss_subaru"),
     ("Stop Calling Me Babe (XJ)", "ost_boss_xj"),
+    ("Pull Over (Cruiser)", "ost_boss_cruiser"),
 ]
 
 STORY = [
@@ -44,13 +45,16 @@ STORY = [
 
 
 def load_settings() -> dict:
-    settings = {"display": "Fullscreen", "name": "MC", "show_hitbox": False}
+    settings = {"display": "Fullscreen", "name": "MC", "show_hitbox": False, "volume": 1.0}
     try:
         settings.update(json.loads(SETTINGS_PATH.read_text()))
     except (OSError, ValueError):
         pass
     if settings["display"] not in DISPLAY_MODES:
         settings["display"] = "Fullscreen"
+    if not isinstance(settings["volume"], (int, float)):
+        settings["volume"] = 1.0
+    settings["volume"] = max(0.0, min(1.0, settings["volume"]))
     return settings
 
 
@@ -201,11 +205,13 @@ class App:
         self.debug_menu = Menu(
             [label for label, _ in self.debug_entries], 80, 22, spacing=38, width=520, height=34, font_size=26
         )
-        self.options_menu = Menu(["", "", "Back"], 80, 340, width=640)
+        self.options_menu = Menu(["", "", "Volume", "Back"], 80, 300, width=720)
+        self.dragging_volume = False
         self.pause_menu = Menu(["Resume", "Options", "Quit to Title"], 400, 280)
         self.game_over_menu = Menu(["Retry", "Quit to Title"], 400, 380)
         self.update_option_labels()
         game.options["show_hitbox"] = self.settings["show_hitbox"]
+        assets.set_volume(self.settings["volume"])
         assets.play_music("menu")
 
     def show_loading(self) -> None:
@@ -251,7 +257,7 @@ class App:
 
     def begin_step(self) -> None:
         kind, value = STORY[self.story_index]
-        self.paused = False
+        self.set_paused(False)
         if kind == "vn":
             self.vn = VNScene(value)
             assets.play_music(SCENES[value]["music"])
@@ -269,7 +275,7 @@ class App:
 
     def go_to_title(self) -> None:
         self.state = "title"
-        self.paused = False
+        self.set_paused(False)
         self.options_open = False
         pygame.mouse.set_visible(True)
         assets.play_music("menu")
@@ -300,7 +306,7 @@ class App:
         if level_options:
             number = STORY[index][1]
             self.level = Level(number, **level_options)
-            self.paused = False
+            self.set_paused(False)
             self.state = "level"
             pygame.mouse.set_visible(False)
         else:
@@ -342,6 +348,29 @@ class App:
         hitbox = "On" if self.settings["show_hitbox"] else "Off"
         self.options_menu.labels[1] = f"Show hitbox: < {hitbox} >"
 
+    def volume_bar_rect(self) -> pygame.Rect:
+        row = self.options_menu.item_rect(2)
+        return pygame.Rect(row.x + 190, row.centery - 9, 300, 18)
+
+    def change_volume(self, value: float) -> None:
+        value = round(max(0.0, min(1.0, value)) * 20) / 20
+        if value == self.settings["volume"]:
+            return
+        self.settings["volume"] = value
+        assets.set_volume(value)
+        save_settings(self.settings)
+        assets.play_sound("menu_move")
+
+    def handle_volume_mouse(self, event: pygame.event.Event) -> None:
+        bar = self.volume_bar_rect()
+        grab_area = bar.inflate(24, 30)
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and grab_area.collidepoint(event.pos):
+            self.dragging_volume = True
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self.dragging_volume = False
+        if self.dragging_volume and event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEMOTION):
+            self.change_volume((event.pos[0] - bar.x) / bar.width)
+
     def change_display(self, step) -> None:
         index = DISPLAY_MODES.index(self.settings["display"])
         self.settings["display"] = DISPLAY_MODES[(index + step) % len(DISPLAY_MODES)]
@@ -368,12 +397,18 @@ class App:
                     self.change_display(1)
             elif self.options_menu.selected == 1 and sideways:
                 self.toggle_hitbox()
+            elif self.options_menu.selected == 2:
+                if event.key in (pygame.K_LEFT, pygame.K_a):
+                    self.change_volume(self.settings["volume"] - 0.05)
+                if event.key in (pygame.K_RIGHT, pygame.K_d):
+                    self.change_volume(self.settings["volume"] + 0.05)
+        self.handle_volume_mouse(event)
         chosen = self.options_menu.handle_event(event)
         if chosen == 0:
             self.change_display(1)
         elif chosen == 1:
             self.toggle_hitbox()
-        elif chosen == 2:
+        elif chosen == 3:
             self.options_open = False
 
     def handle_event(self, event: pygame.event.Event) -> None:
@@ -399,12 +434,12 @@ class App:
             self.handle_pause_event(event)
         elif self.state == "vn":
             if self.is_escape(event):
-                self.paused = True
+                self.set_paused(True)
             else:
                 self.vn.handle_event(event)
         elif self.state == "level":
             if self.is_escape(event):
-                self.paused = True
+                self.set_paused(True)
                 pygame.mouse.set_visible(True)
             else:
                 self.level.handle_event(event)
@@ -463,8 +498,17 @@ class App:
         elif chosen == 2:
             self.change_screen(self.go_to_title)
 
+    def set_paused(self, paused: bool) -> None:
+        if paused == self.paused:
+            return
+        self.paused = paused
+        if paused:
+            assets.pause_audio()
+        else:
+            assets.resume_audio()
+
     def resume(self) -> None:
-        self.paused = False
+        self.set_paused(False)
         if self.state == "level":
             pygame.mouse.set_visible(False)
 
@@ -514,7 +558,7 @@ class App:
 
         if self.state == "gameover":
             self.draw_game_over(screen)
-        if self.paused:
+        if self.paused and not self.options_open:
             self.draw_pause(screen)
         if self.options_open:
             self.draw_options(screen)
@@ -528,11 +572,14 @@ class App:
         shade.set_alpha(amount)
         screen.blit(shade, (0, 0))
 
-    def draw_title(self, screen: pygame.Surface) -> None:
+    def draw_title_backdrop(self, screen: pygame.Surface) -> None:
         screen.blit(assets.load_background("bg_tokyo_vn.jpg"), (0, 0))
         self.dim(screen, 120)
         sprite = get_sprite("MC", 720)
         screen.blit(sprite, (880 - 360, assets.SCREEN_H - 720 + 30))
+
+    def draw_title(self, screen: pygame.Surface) -> None:
+        self.draw_title_backdrop(screen)
 
         card = pygame.Rect(60, 50, 760, 215)
         pygame.draw.rect(screen, (250, 250, 252), card, border_radius=18)
@@ -599,15 +646,33 @@ class App:
 
     def draw_options(self, screen: pygame.Surface) -> None:
         if self.state == "title":
-            self.draw_title(screen)
-        self.dim(screen, 170)
+            self.draw_title_backdrop(screen)
+        self.dim(screen, 150 if self.state == "title" else 215)
         heading = assets.get_font(64).render("Options", True, (255, 255, 255))
-        screen.blit(heading, (80, 200))
+        screen.blit(heading, (80, 190))
         self.options_menu.draw(screen)
+        self.draw_volume_bar(screen)
         hint = assets.get_font(26).render(
             "Left and right (or Enter) change the selected option", True, (200, 200, 215)
         )
-        screen.blit(hint, (80, 560))
+        screen.blit(hint, (80, 600))
+
+    def draw_volume_bar(self, screen: pygame.Surface) -> None:
+        bar = self.volume_bar_rect()
+        volume = self.settings["volume"]
+        selected = self.options_menu.selected == 2
+        pygame.draw.rect(screen, (70, 70, 85), bar, border_radius=9)
+        if volume > 0:
+            fill = pygame.Rect(bar.x, bar.y, max(18, bar.width * volume), bar.height)
+            pygame.draw.rect(screen, (120, 220, 70), fill, border_radius=9)
+        pygame.draw.rect(screen, (30, 30, 40), bar, 2, border_radius=9)
+        knob_x = bar.x + bar.width * volume
+        pygame.draw.circle(screen, (250, 250, 252), (knob_x, bar.centery), 14)
+        pygame.draw.circle(screen, (30, 30, 40), (knob_x, bar.centery), 14, 3)
+        color = (30, 30, 40) if selected else (225, 225, 235)
+        percent = assets.get_font(34).render(f"{round(volume * 100)}%", True, color)
+        row = self.options_menu.item_rect(2)
+        screen.blit(percent, (row.right - 24 - percent.get_width(), row.centery - percent.get_height() // 2))
 
     def draw_pause(self, screen: pygame.Surface) -> None:
         self.dim(screen, 150)

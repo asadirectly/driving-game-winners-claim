@@ -13,6 +13,11 @@ FONT_PATH = BASE_DIR / "fonts" / "DFPPOPCorn-W12.ttf"
 SCREEN_W = 1280
 SCREEN_H = 720
 
+MUSIC_LEVEL = 0.7
+SOUND_LEVEL = 0.7
+volume = 1.0
+audio_paused = False
+
 images = {}
 backgrounds = {}
 fonts = {}
@@ -81,7 +86,17 @@ def play_music(name: str) -> None:
         start_pending_music()
 
 
+def stop_music() -> None:
+    global current_music, pending_music
+    current_music = None
+    pending_music = None
+    if pygame.mixer.get_init():
+        pygame.mixer.music.stop()
+
+
 def update_music() -> None:
+    if audio_paused:
+        return
     if pending_music is not None and pygame.mixer.get_init() and not pygame.mixer.music.get_busy():
         start_pending_music()
 
@@ -95,8 +110,35 @@ def start_pending_music() -> None:
     path = find_file(MUSIC_DIR, name, (".mp3", ".ogg", ".wav"))
     if path:
         pygame.mixer.music.load(path)
-        pygame.mixer.music.set_volume(0.7)
+        pygame.mixer.music.set_volume(MUSIC_LEVEL * volume)
         pygame.mixer.music.play(-1, fade_ms=1200)
+
+
+def set_volume(value: float) -> None:
+    global volume
+    volume = max(0.0, min(1.0, value))
+    if not pygame.mixer.get_init():
+        return
+    pygame.mixer.music.set_volume(MUSIC_LEVEL * volume)
+    for sound in sounds.values():
+        if sound:
+            sound.set_volume(SOUND_LEVEL * volume)
+
+
+def pause_audio() -> None:
+    global audio_paused
+    if pygame.mixer.get_init():
+        pygame.mixer.music.pause()
+        pygame.mixer.pause()
+    audio_paused = True
+
+
+def resume_audio() -> None:
+    global audio_paused
+    audio_paused = False
+    if pygame.mixer.get_init():
+        pygame.mixer.music.unpause()
+        pygame.mixer.unpause()
 
 
 def play_sound(name: str) -> None:
@@ -106,6 +148,6 @@ def play_sound(name: str) -> None:
         path = find_file(SOUND_DIR, name, (".wav", ".ogg", ".mp3"))
         sounds[name] = pygame.mixer.Sound(path) if path else None
         if sounds[name]:
-            sounds[name].set_volume(0.7)
+            sounds[name].set_volume(SOUND_LEVEL * volume)
     if sounds[name]:
         sounds[name].play()

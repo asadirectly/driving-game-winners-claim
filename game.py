@@ -8,12 +8,13 @@ import pygame
 import assets
 import attacks
 from hazards import FIELD_H, FIELD_W, Needle, StinkPulse
-from story import CRUISER_FIGHT_SCRIPT, NAMES
+from story import CRUISER_FIGHT_SCRIPT, NAMES, fill_name, speaker_name
 from vn import TextBox, get_sprite
 
 FIELD_X = 48
 FIELD_Y = 24
 SIDEBAR_X = 680
+MAX_BEANS = 2
 
 ROAD_SPEED = 1000
 MAX_CHARGE = 4.25
@@ -39,6 +40,8 @@ MAX_LEAN = 8
 IDLE_FRAME_MS = 450
 ATTACK_FRAME_MS = {"SB": 450, "XJ": 260, "CR": 450}
 
+FINALE_HP = 0.25
+
 LEVELS = {
     1: {
         "boss": "SB",
@@ -50,6 +53,7 @@ LEVELS = {
             (attacks.cone_rows, {"rows": 6, "gap": 3, "speed": 240}),
             (attacks.tire_ring, {"count": 8, "speed": 280}),
             (attacks.cone_rows, {"rows": 8, "gap": 3, "speed": 270}),
+            (attacks.pleiades, {}),
             (attacks.tire_ring, {"count": 10, "speed": 300, "interval": 0.3}),
         ],
     },
@@ -63,6 +67,7 @@ LEVELS = {
             (attacks.cone_rows, {"rows": 6, "gap": 3, "speed": 300}),
             (attacks.beam_fan, {"volleys": 3}),
             (attacks.tire_spiral, {}),
+            (attacks.stomp_quake, {}),
             (attacks.side_walls, {"walls": 4}),
             (attacks.headlights, {"volleys": 4, "sweep": 0.3}),
             (attacks.tire_ring, {"count": 12, "speed": 340, "interval": 0.27}),
@@ -109,6 +114,7 @@ class Player:
         self.radius = 7
         self.hearts = 2
         self.canisters = 0
+        self.beans = 0
         self.charge = 0.0
         self.charging = False
         self.lunge = None
@@ -415,11 +421,13 @@ class Level:
         self.zones = []
         self.pulses = []
         self.pickups = []
-        self.spawn_timers = {"cone": 1.0, "tire": 3.0, "gas": 4.0}
+        self.spawn_timers = {"cone": 1.0, "tire": 3.0, "gas": 4.0, "beans": 7.0}
         self.intensity = self.config["intensity"]
         self.finished = False
         self.game_over = False
         self.reached_aura = after_aura
+        self.finale_started = False
+        self.finale_done = False
         self.state = "regular"
         self.state_time = 0.0
         self.road_offset = 0.0
@@ -455,6 +463,8 @@ class Level:
         self.heart_gray = assets.make_gray(self.heart)
         self.can = assets.scale_image("gas_canister.png", 40, 40)
         self.can_gray = assets.make_gray(self.can)
+        self.bean_can = assets.scale_image("beans_can.png", 40, 40)
+        self.bean_can_gray = assets.make_gray(self.bean_can)
 
         if after_aura:
             self.start_after_aura()
@@ -485,6 +495,7 @@ class Level:
     def power_up(self) -> None:
         self.player.hearts = 2
         self.player.canisters = 4
+        self.player.beans = MAX_BEANS
         self.player.is_super = True
         self.player.shine = 1.0
         self.reached_aura = True
@@ -504,11 +515,11 @@ class Level:
             self.use_stink_bomb()
 
     def use_stink_bomb(self) -> None:
-        if not self.player.can_act() or self.player.canisters < 2:
+        if not self.player.can_act() or self.player.beans < 1:
             return
         if self.state not in ("regular", "boss_entry", "boss"):
             return
-        self.player.canisters -= 2
+        self.player.beans -= 1
         damage = 10 * self.player.damage_multiplier()
         self.pulses.append(StinkPulse(self.player, damage))
         assets.play_sound("stink_bomb")
@@ -592,9 +603,24 @@ class Level:
                 self.boss.set_attacks(self.config["attacks"], loop=False)
             self.change_state("boss")
 
+    def update_finale(self) -> None:
+        boss = self.boss
+        if not self.reached_aura or self.number != 3 or self.finale_done:
+            return
+        if not self.finale_started and boss.hp <= boss.max_hp * FINALE_HP:
+            self.finale_started = True
+            self.bullets.clear()
+            self.zones.clear()
+            boss.set_attacks([(attacks.full_pursuit, {})], loop=False)
+            boss.wait = 0.5
+        elif self.finale_started and boss.out_of_attacks:
+            self.finale_done = True
+            boss.set_attacks(self.config["attacks_after_aura"])
+
     def update_boss(self, dt: float) -> None:
         self.boss.sway(dt)
         self.boss.update_attacks(dt)
+        self.update_finale()
         self.shown_hp = self.boss.hp / self.boss.max_hp
         self.update_play(dt)
         if self.boss.hp <= 0 and self.state == "boss":
@@ -693,13 +719,17 @@ class Level:
         if self.player.dead:
             self.bullets.clear()
             self.zones.clear()
+            assets.stop_music()
             self.change_state("dying")
 
     def check_pickups(self) -> None:
         for pickup in self.pickups:
             if pickup.touches(self.player.x, self.player.y, self.player.radius + 20):
                 pickup.alive = False
-                self.player.canisters = min(4, self.player.canisters + 1)
+                if pickup.kind == "beans":
+                    self.player.beans = min(MAX_BEANS, self.player.beans + 1)
+                else:
+                    self.player.canisters = min(4, self.player.canisters + 1)
                 assets.play_sound("pickup")
 
     def start_cutscene(self) -> None:
@@ -733,10 +763,8 @@ class Level:
         self.script_index += 1
         if step[0] == "say":
             self.speaker = step[1]
-            name = None
-            if step[1]:
-                name = NAMES[step[1]]
-            self.box.set_line(name, step[2])
+            name = speaker_name(step[1]) if step[1] else None
+            self.box.set_line(name, fill_name(step[2]))
         else:
             self.action = step[1]
             self.action_time = 0.0
@@ -959,6 +987,10 @@ class Level:
                 image = self.heart_gray
             screen.blit(image, (SIDEBAR_X + 130 + i * 44, 158))
 
+        if self.state == "cutscene":
+            self.box.draw(screen)
+            return
+
         screen.blit(label_font.render("Gas", True, (150, 220, 255)), (SIDEBAR_X, 214))
         for i in range(4):
             image = self.can
@@ -968,20 +1000,22 @@ class Level:
         multiplier = f"x{self.player.damage_multiplier():.1f}"
         screen.blit(assets.get_font(28).render(multiplier, True, (230, 230, 230)), (SIDEBAR_X + 316, 218))
 
-        screen.blit(label_font.render("Charge", True, (170, 235, 120)), (SIDEBAR_X, 272))
+        screen.blit(label_font.render("Beans", True, (255, 200, 120)), (SIDEBAR_X, 268))
+        for i in range(MAX_BEANS):
+            image = self.bean_can if i < self.player.beans else self.bean_can_gray
+            screen.blit(image, (SIDEBAR_X + 130 + i * 44, 266))
+
+        screen.blit(label_font.render("Charge", True, (170, 235, 120)), (SIDEBAR_X, 326))
         ratio = self.player.charge / MAX_CHARGE
-        pygame.draw.rect(screen, (30, 30, 35), (SIDEBAR_X + 130, 280, 260, 20))
+        pygame.draw.rect(screen, (30, 30, 35), (SIDEBAR_X + 130, 334, 260, 20))
         bar_color = (120, 220, 70)
         if ratio >= 1 and int(self.player.time * 10) % 2 == 0:
             bar_color = (255, 240, 120)
-        pygame.draw.rect(screen, bar_color, (SIDEBAR_X + 132, 282, 256 * ratio, 16))
+        pygame.draw.rect(screen, bar_color, (SIDEBAR_X + 132, 336, 256 * ratio, 16))
 
-        screen.blit(label_font.render(f"Stage {self.number}", True, (230, 230, 240)), (SIDEBAR_X, 340))
+        screen.blit(label_font.render(f"Stage {self.number}", True, (230, 230, 240)), (SIDEBAR_X, 384))
 
-        if self.state != "cutscene":
-            self.draw_controls(screen)
-        else:
-            self.box.draw(screen)
+        self.draw_controls(screen)
 
     def draw_controls(self, screen: pygame.Surface) -> None:
         font = assets.get_font(24)
@@ -989,7 +1023,7 @@ class Level:
             "Move: WASD or arrow keys",
             "Slow move: hold Shift",
             "Stink punch: hold J or Z, let go to launch",
-            "Stink bomb: K or X (uses 2 gas)",
+            "Stink bomb: K or X (uses 1 can of beans)",
             "Pause: Esc",
         ]
         y = 490
