@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+
+settings.json
+
+build/
+dist/
+*.spec
+
+venv/
+.venv/
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

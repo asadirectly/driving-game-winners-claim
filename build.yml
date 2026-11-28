@@ -1,0 +1,51 @@
+name: Build executables
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+            separator: ";"
+          - os: macos-latest
+            name: mac
+            separator: ":"
+          - os: ubuntu-latest
+            name: linux
+            separator: ":"
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install pygame pyinstaller
+
+      - name: Build
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --windowed --name "Driving Game" \
+            --add-data "images${{ matrix.separator }}images" \
+            --add-data "music${{ matrix.separator }}music" \
+            --add-data "sounds${{ matrix.separator }}sounds" \
+            --add-data "fonts${{ matrix.separator }}fonts" \
+            main.py
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: driving-game-${{ matrix.name }}
+          path: dist/
