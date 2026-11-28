@@ -148,7 +148,7 @@ SCENES["subaru_outcome"] = {
         ("SB", "Oh... it's nothing. I didn't want to bother anyone."),
         ("MC", "Loose gas cap. Hold still."),
         (None, "The light goes out."),
-        ("SB", "...Thank you."),
+        ("SB", "...Nobody's ever noticed that before."),
         ("MC", "Anyway. You're still my wife."),
         (None, "The Winner's Claim takes hold, and the Subaru reluctantly joins {name}'s party."),
     ],
@@ -156,7 +156,7 @@ SCENES["subaru_outcome"] = {
 
 SCENES["xj_intro"] = {
     "bg": "bg_gas_station_vn.jpg",
-    "music": "vn",
+    "music": "vn_xj",
     "cast": ["MC", "SB", "XJ"],
     "lines": [
         (
@@ -194,7 +194,7 @@ SCENES["xj_intro"] = {
 
 SCENES["xj_outcome"] = {
     "bg": "bg_gas_station_vn.jpg",
-    "music": "vn",
+    "music": "vn_xj",
     "cast": ["MC", "SB", "XJ"],
     "lines": [
         (
@@ -224,7 +224,7 @@ SCENES["xj_outcome"] = {
 
 SCENES["cruiser_intro"] = {
     "bg": "bg_outside_cop_chase_vn.jpg",
-    "music": "vn",
+    "music": "vn_cruiser",
     "cast": ["MC", "SB", "XJ"],
     "lines": [
         (
@@ -277,7 +277,7 @@ SCENES["cruiser_intro"] = {
 
 SCENES["cruiser_outcome"] = {
     "bg": "bg_outside_cop_chase_vn.jpg",
-    "music": "vn",
+    "music": "vn_cruiser",
     "cast": ["MC", "SB", "XJ", "CR"],
     "lines": [
         (
@@ -308,7 +308,7 @@ SCENES["cruiser_outcome"] = {
 
 SCENES["ending"] = {
     "bg": "bg_vn_garage.jpg",
-    "music": None,
+    "music": "ending",
     "tykes": True,
     "cast": ["MC", "SB", "XJ", "CR"],
     "lines": [

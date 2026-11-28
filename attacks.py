@@ -47,9 +47,7 @@ def star_image() -> pygame.Surface:
             radius = 18 if i % 2 == 0 else 8
             angle = math.radians(i * 36 - 90)
             points.append((center + math.cos(angle) * radius, center + math.sin(angle) * radius))
-        pygame.draw.polygon(surface, (90, 150, 255), points)
-        pygame.draw.polygon(surface, (235, 245, 255), points, 3)
-        pygame.draw.circle(surface, (255, 255, 255), (center, center), 4)
+        pygame.draw.polygon(surface, (130, 200, 255), points)
         image_cache["star"] = surface
     return image_cache["star"]
 

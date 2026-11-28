@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 
 import pygame
 
@@ -15,17 +16,20 @@ from story import SCENES, player
 from tykes import TykeCrowd
 from vn import VNScene, draw_shadowed_text, get_sprite
 
-SETTINGS_PATH = assets.BASE_DIR / "settings.json"
+SETTINGS_PATH = Path.home() / ".driving_game" / "settings.json"
 DISPLAY_MODES = ["Fullscreen", "Exclusive Fullscreen", "Windowed", "Borderless Windowed"]
 
 OST_TRACKS = [
     ("Insert Coin (Menu)", "ost_menu"),
     ("Midlife Anomaly (Prologue)", "ost_prologue"),
     ("Awkward Silence (Visual Novel)", "ost_vn"),
-    ("Redline Lantern (Road)", "ost_race"),
+    ("Theme of Fat Running Man", "ost_race"),
     ("Undertow Fanfare (Subaru)", "ost_boss_subaru"),
     ("Stop Calling Me Babe (XJ)", "ost_boss_xj"),
     ("Pull Over (Cruiser)", "ost_boss_cruiser"),
+    ("Don't be a Tsundere", "ost_vn_xj"),
+    ("Red and Blue in the Rearview", "ost_vn_cruiser"),
+    ("Prologue Reprise (Ending)", "ost_ending"),
 ]
 
 STORY = [
@@ -68,6 +72,7 @@ def load_settings() -> dict:
 
 def save_settings(settings) -> None:
     try:
+        SETTINGS_PATH.parent.mkdir(exist_ok=True)
         SETTINGS_PATH.write_text(json.dumps(settings))
     except OSError:
         pass
@@ -82,6 +87,7 @@ def set_display(mode: str) -> pygame.Surface:
         "Borderless Windowed": pygame.SCALED | pygame.NOFRAME,
     }[mode]
     pygame.display.quit()
+    pygame.display.set_icon(pygame.image.load(assets.IMAGE_DIR / "icon.png"))
     pygame.display.init()
     try:
         screen = pygame.display.set_mode(size, flags)
@@ -261,6 +267,9 @@ class App:
             self.pending = action
             self.fade_dir = 1
 
+    def go_to(self, state: str) -> None:
+        self.change_screen(lambda: setattr(self, "state", state))
+
     def update_fade(self, dt: float) -> None:
         if self.fade_dir == 1:
             self.fade_alpha += 255 * dt / 0.35
@@ -296,7 +305,6 @@ class App:
             self.state = "level"
             pygame.mouse.set_visible(False)
         else:
-            assets.play_music(None)
             self.end_time = 0.0
             self.end_tykes = TykeCrowd(12, 560, 670)
             self.state = "end"
@@ -342,26 +350,26 @@ class App:
 
     def handle_debug_event(self, event: pygame.event.Event) -> None:
         if self.is_escape(event):
-            self.state = "title"
+            self.go_to("title")
             return
         chosen = self.debug_menu.handle_event(event)
         if chosen is None:
             return
         entry = self.debug_entries[chosen][1]
         if entry is None:
-            self.state = "title"
+            self.go_to("title")
         else:
             self.change_screen(lambda: self.start_debug_entry(entry))
 
     def handle_ost_event(self, event: pygame.event.Event) -> None:
         if self.is_escape(event):
-            self.close_ost()
+            self.change_screen(self.close_ost)
             return
         chosen = self.ost_menu.handle_event(event)
         if chosen is None:
             return
         if chosen == len(OST_TRACKS):
-            self.close_ost()
+            self.change_screen(self.close_ost)
         else:
             self.ost_playing = chosen
             assets.play_music(OST_TRACKS[chosen][1])
@@ -485,10 +493,10 @@ class App:
     def handle_title_event(self, event: pygame.event.Event) -> None:
         chosen = self.title_menu.handle_event(event)
         if chosen == 0:
-            self.name_text = self.settings["name"]
-            self.state = "name"
+            self.difficulty_menu.selected = DIFFICULTY_ORDER.index(self.settings["difficulty"])
+            self.go_to("difficulty")
         elif chosen == 1:
-            self.state = "ost"
+            self.go_to("ost")
         elif chosen == 2:
             self.options_open = True
         elif chosen == 3:
@@ -499,19 +507,18 @@ class App:
         if event.type != pygame.KEYDOWN:
             return
         if event.key == pygame.K_ESCAPE:
-            self.state = "title"
+            self.go_to("difficulty")
         elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             name = self.name_text.strip() or "MC"
             if name.upper() == "DEBUG":
                 assets.play_sound("menu_select")
-                self.state = "debug"
+                self.go_to("debug")
                 return
             player["name"] = name
             self.settings["name"] = name
             save_settings(self.settings)
             assets.play_sound("menu_select")
-            self.difficulty_menu.selected = DIFFICULTY_ORDER.index(self.settings["difficulty"])
-            self.state = "difficulty"
+            self.change_screen(self.start_new_game)
         elif event.key == pygame.K_BACKSPACE:
             self.name_text = self.name_text[:-1]
         elif event.unicode and event.unicode.isprintable() and len(self.name_text) < 12:
@@ -519,14 +526,15 @@ class App:
 
     def handle_difficulty_event(self, event: pygame.event.Event) -> None:
         if self.is_escape(event):
-            self.state = "name"
+            self.go_to("title")
             return
         chosen = self.difficulty_menu.handle_event(event)
         if chosen is not None:
             self.settings["difficulty"] = DIFFICULTY_ORDER[chosen]
             game.options["difficulty"] = self.settings["difficulty"]
             save_settings(self.settings)
-            self.change_screen(self.start_new_game)
+            self.name_text = self.settings["name"]
+            self.go_to("name")
 
     def handle_pause_event(self, event: pygame.event.Event) -> None:
         if self.is_escape(event):

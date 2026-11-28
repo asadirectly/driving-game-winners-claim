@@ -108,9 +108,16 @@ def start_pending_music() -> None:
     if name is None:
         return
     path = find_file(MUSIC_DIR, name, (".mp3", ".ogg", ".wav"))
-    if path:
+    if not path:
+        return
+    intro = find_file(MUSIC_DIR, f"{name}_intro", (".mp3", ".ogg", ".wav"))
+    pygame.mixer.music.set_volume(MUSIC_LEVEL * volume)
+    if intro:
+        pygame.mixer.music.load(intro)
+        pygame.mixer.music.play(0, fade_ms=1200)
+        pygame.mixer.music.queue(str(path), loops=-1)
+    else:
         pygame.mixer.music.load(path)
-        pygame.mixer.music.set_volume(MUSIC_LEVEL * volume)
         pygame.mixer.music.play(-1, fade_ms=1200)
 
 

@@ -15,12 +15,15 @@ jobs:
           - os: windows-latest
             name: windows
             separator: ";"
+            icon: icon.ico
           - os: macos-latest
             name: mac
             separator: ":"
+            icon: icon.icns
           - os: ubuntu-latest
             name: linux
             separator: ":"
+            icon: ""
 
     runs-on: ${{ matrix.os }}
 
@@ -37,12 +40,21 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          pyinstaller --noconfirm --windowed --name "Driving Game" \
+          ICON_ARG=""
+          if [ -n "${{ matrix.icon }}" ]; then ICON_ARG="--icon ${{ matrix.icon }}"; fi
+          pyinstaller --noconfirm --windowed --name "Driving Game" $ICON_ARG \
             --add-data "images${{ matrix.separator }}images" \
             --add-data "music${{ matrix.separator }}music" \
             --add-data "sounds${{ matrix.separator }}sounds" \
             --add-data "fonts${{ matrix.separator }}fonts" \
             main.py
+
+      - name: Package Mac app
+        if: matrix.name == 'mac'
+        run: |
+          cd dist
+          ditto -c -k --keepParent "Driving Game.app" "Driving-Game-mac.zip"
+          rm -rf "Driving Game.app" "Driving Game"
 
       - name: Upload build
         uses: actions/upload-artifact@v6

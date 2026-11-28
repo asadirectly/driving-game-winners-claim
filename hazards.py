@@ -342,7 +342,8 @@ class Shockwave:
 
     def update(self, dt: float) -> None:
         self.radius += self.speed * dt
-        if self.radius > 1100:
+        farthest = max(math.hypot(self.x - cx, self.y - cy) for cx in (0, FIELD_W) for cy in (0, FIELD_H))
+        if self.radius > farthest + 80:
             self.alive = False
 
     def in_gap(self, angle: float) -> bool:
@@ -359,11 +360,21 @@ class Shockwave:
             return
         start = self.gap_angle + self.gap_width / 2
         sweep = 2 * math.pi - self.gap_width
-        steps = max(16, int(outer * sweep / 8))
-        angles = [start + sweep * i / steps for i in range(steps + 1)]
-        points = [(self.x + math.cos(a) * outer, self.y + math.sin(a) * outer) for a in angles]
-        points += [(self.x + math.cos(a) * inner, self.y + math.sin(a) * inner) for a in reversed(angles)]
-        pygame.draw.polygon(surface, color, points)
+        steps = max(16, int(outer * sweep / 14))
+        run = []
+        for i in range(steps + 2):
+            angle = start + sweep * min(i, steps) / steps
+            cos, sin = math.cos(angle), math.sin(angle)
+            px, py = self.x + cos * outer, self.y + sin * outer
+            visible = -60 <= px <= FIELD_W + 60 and -60 <= py <= FIELD_H + 60 and i <= steps
+            if visible:
+                run.append((cos, sin))
+            if (not visible or i == steps) and len(run) > 1:
+                points = [(self.x + c * outer, self.y + s * outer) for c, s in run]
+                points += [(self.x + c * inner, self.y + s * inner) for c, s in reversed(run)]
+                pygame.draw.polygon(surface, color, points)
+            if not visible:
+                run = []
 
     def draw(self, surface: pygame.Surface) -> None:
         half = self.thickness / 2
